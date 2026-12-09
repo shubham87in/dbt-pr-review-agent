@@ -1,0 +1,112 @@
+"""Turn a Review into a PR comment. The LLM writes the narrative; tables come from the rules."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.request
+from typing import Protocol
+
+from .rules import Review, Severity
+
+BADGE = {Severity.HIGH: "🔴 HIGH", Severity.MEDIUM: "🟠 MEDIUM", Severity.LOW: "🟡 LOW", Severity.INFO: "🟢 INFO"}
+SYSTEM = """You review dbt pull requests for a data platform team. You get findings computed by
+deterministic rules, the blast radius, and the changed SQL. Write a short review (max 120 words):
+what this PR risks in plain words, then a numbered list of concrete fixes, most important first.
+Do not invent issues that are not in the findings. Do not restate the tables."""
+
+
+class Writer(Protocol):
+    name: str
+
+    def narrative(self, review: Review, sql_diffs: dict[str, str]) -> str: ...
+
+
+class TemplateWriter:
+    """Deterministic narrative used in tests and when no API key is configured."""
+
+    name = "template"
+
+    FIXES = {
+        "breaking-column-removal": "Keep the old column (alias it) or update the downstream models in this PR.",
+        "contract-column-removal": "Add a new model version instead of changing the existing contract.",
+        "contract-type-change": "Add a new model version (`versions:`) instead of changing the contract in place.",
+        "contract-disabled": "Re-enable the contract or explain why in the PR description.",
+        "removed-model-in-use": "Migrate the downstream models before deleting this one.",
+        "incremental-removed": "Keep `incremental` unless the table is small; note the cost change if intended.",
+        "test-removed": "Restore the removed test, or replace it with a stronger one.",
+        "missing-primary-key-test": "Add `unique` and `not_null` tests on the grain column.",
+        "missing-description": "Add a model description in the YAML.",
+        "select-star-public": "List columns explicitly so the public contract is deliberate.",
+    }
+
+    def narrative(self, review: Review, sql_diffs: dict[str, str]) -> str:
+        if not review.findings:
+            return "No issues found by the rules. Looks safe to merge after normal review."
+        high = [f for f in review.findings if f.severity == Severity.HIGH]
+        lead = (
+            f"This PR has {len(high)} breaking change{'s' if len(high) > 1 else ''} that will hit downstream consumers."
+            if high
+            else "No breaking changes, but a few things to tidy up before merging."
+        )
+        steps, seen = [], set()
+        for f in review.findings:
+            if f.rule in self.FIXES and (f.rule, f.model) not in seen:
+                seen.add((f.rule, f.model))
+                steps.append(f"{len(steps) + 1}. `{f.model}`: {self.FIXES[f.rule]}")
+        return lead + "\n\n" + "\n".join(steps)
+
+
+class ClaudeWriter:
+    def __init__(self) -> None:
+        self.model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+        self.name = f"anthropic:{self.model}"
+
+    def narrative(self, review: Review, sql_diffs: dict[str, str]) -> str:
+        payload = {
+            "findings": [
+                {"severity": f.severity.name, "rule": f.rule, "model": f.model, "message": f.message}
+                for f in review.findings
+            ],
+            "blast_radius": review.blast_radius,
+            "changed_sql": sql_diffs,
+        }
+        body = {
+            "model": self.model,
+            "max_tokens": 800,
+            "system": SYSTEM,
+            "messages": [{"role": "user", "content": json.dumps(payload)}],
+        }
+        req = urllib.request.Request(
+            "https://api.anthropic.com/v1/messages",
+            data=json.dumps(body).encode(),
+            headers={
+                "x-api-key": os.environ["ANTHROPIC_API_KEY"],
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            return "".join(b.get("text", "") for b in json.load(resp)["content"]).strip()
+
+
+def render(review: Review, narrative: str, writer_name: str) -> str:
+    lines = [
+        "## 🤖 dbt PR review",
+        "",
+        f"**Risk: {BADGE[review.risk]}** · {len(review.added)} added · {len(review.modified)} modified · "
+        f"{len(review.removed)} removed",
+        "",
+        narrative,
+    ]
+    if review.findings:
+        lines += ["", "### Findings", "", "| Severity | Model | Rule | Detail |", "|---|---|---|---|"]
+        lines += [f"| {BADGE[f.severity]} | `{f.model}` | {f.rule} | {f.message} |" for f in review.findings]
+    if review.blast_radius:
+        lines += ["", "### Blast radius", ""]
+        lines += [f"- `{m}` → {', '.join(f'`{d}`' for d in ds)}" for m, ds in review.blast_radius.items()]
+    lines += [
+        "",
+        f"<sub>Rules are deterministic; narrative by `{writer_name}`. Severity never comes from the LLM.</sub>",
+    ]
+    return "\n".join(lines) + "\n"
