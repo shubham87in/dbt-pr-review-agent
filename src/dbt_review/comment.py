@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.request
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 from .rules import Review, Severity
 
@@ -27,7 +27,7 @@ class TemplateWriter:
 
     name = "template"
 
-    FIXES = {
+    FIXES: ClassVar[dict[str, str]] = {
         "breaking-column-removal": "Keep the old column (alias it) or update the downstream models in this PR.",
         "contract-column-removal": "Add a new model version instead of changing the existing contract.",
         "contract-type-change": "Add a new model version (`versions:`) instead of changing the contract in place.",
@@ -49,7 +49,8 @@ class TemplateWriter:
             if high
             else "No breaking changes, but a few things to tidy up before merging."
         )
-        steps, seen = [], set()
+        steps: list[str] = []
+        seen: set[tuple[str, str]] = set()
         for f in review.findings:
             if f.rule in self.FIXES and (f.rule, f.model) not in seen:
                 seen.add((f.rule, f.model))
@@ -94,8 +95,10 @@ def render(review: Review, narrative: str, writer_name: str) -> str:
     lines = [
         "## 🤖 dbt PR review",
         "",
-        f"**Risk: {BADGE[review.risk]}** · {len(review.added)} added · {len(review.modified)} modified · "
-        f"{len(review.removed)} removed",
+        (
+            f"**Risk: {BADGE[review.risk]}** · {len(review.added)} added · {len(review.modified)} modified · "
+            f"{len(review.removed)} removed"
+        ),
         "",
         narrative,
     ]
