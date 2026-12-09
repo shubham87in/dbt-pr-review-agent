@@ -1,0 +1,65 @@
+name: dbt PR review agent
+description: Diff dbt manifests between base and PR, flag breaking changes and blast radius, and post a review comment.
+branding:
+  icon: git-pull-request
+  color: orange
+
+inputs:
+  project-dir:
+    description: Path to the dbt project inside the repo
+    default: "."
+  profiles-dir:
+    description: Folder with a profiles.yml usable for `dbt parse` (no warehouse connection is made)
+    default: "."
+  dbt-adapter:
+    description: pip package for the adapter, e.g. dbt-snowflake or dbt-duckdb
+    default: dbt-duckdb
+  fail-on:
+    description: high, medium or never
+    default: high
+  anthropic-api-key:
+    description: Optional. Enables the Claude-written narrative; rules run either way.
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      run: pip install "${{ github.action_path }}" dbt-core "${{ inputs.dbt-adapter }}"
+    - name: Parse base branch
+      shell: bash
+      run: |
+        git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+        git worktree add /tmp/base "${{ github.event.pull_request.base.sha }}"
+        cd "/tmp/base/${{ inputs.project-dir }}"
+        dbt deps --quiet || true
+        dbt parse --profiles-dir "$GITHUB_WORKSPACE/${{ inputs.profiles-dir }}" --target-path /tmp/base-target
+    - name: Parse PR branch
+      shell: bash
+      working-directory: ${{ inputs.project-dir }}
+      run: |
+        dbt deps --quiet || true
+        dbt parse --profiles-dir "$GITHUB_WORKSPACE/${{ inputs.profiles-dir }}" --target-path /tmp/head-target
+    - name: Review
+      id: review
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+      run: |
+        set +e
+        dbt-review --base /tmp/base-target/manifest.json --head /tmp/head-target/manifest.json \
+          --out /tmp/dbt-review.md --fail-on "${{ inputs.fail-on }}"
+        echo "exit=$?" >> "$GITHUB_OUTPUT"
+    - name: Comment
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/dbt-review.md --edit-last \
+          || gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/dbt-review.md
+    - name: Gate
+      shell: bash
+      run: exit ${{ steps.review.outputs.exit }}

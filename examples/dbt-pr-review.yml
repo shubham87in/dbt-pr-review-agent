@@ -1,0 +1,21 @@
+# Copy to .github/workflows/dbt-pr-review.yml in your dbt repository.
+name: dbt PR review
+on:
+  pull_request:
+    paths: ["models/**", "snapshots/**", "macros/**", "dbt_project.yml"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shubham87in/dbt-pr-review-agent@v1
+        with:
+          dbt-adapter: dbt-snowflake
+          profiles-dir: ci            # a profiles.yml with dummy credentials is enough for `dbt parse`
+          fail-on: high
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
