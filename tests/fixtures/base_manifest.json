@@ -1,0 +1,296 @@
+{
+ "metadata": {
+  "dbt_version": "1.10.0"
+ },
+ "nodes": {
+  "model.nimbus.stg_orders": {
+   "resource_type": "model",
+   "name": "stg_orders",
+   "original_file_path": "models/stg_orders.sql",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "38c4a4251e23c844b6dd8e6657898e952663d2287b61fa7cfa55cf3de8701458"
+   },
+   "config": {
+    "materialized": "view",
+    "contract": {
+     "enforced": false
+    },
+    "access": "protected"
+   },
+   "access": "protected",
+   "description": "x",
+   "columns": {
+    "order_id": {
+     "name": "order_id",
+     "data_type": "integer"
+    },
+    "customer_id": {
+     "name": "customer_id",
+     "data_type": "integer"
+    },
+    "order_date": {
+     "name": "order_date",
+     "data_type": "date"
+    },
+    "amount_usd": {
+     "name": "amount_usd",
+     "data_type": "double"
+    },
+    "status": {
+     "name": "status",
+     "data_type": "varchar"
+    }
+   },
+   "raw_code": "select * from {{ source('app', 'orders') }}",
+   "depends_on": {
+    "nodes": []
+   }
+  },
+  "model.nimbus.stg_customers": {
+   "resource_type": "model",
+   "name": "stg_customers",
+   "original_file_path": "models/stg_customers.sql",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "7373d73478b16a5bd3b8adbe25d1343be5c6d1f850482524c1ed385951d63b57"
+   },
+   "config": {
+    "materialized": "view",
+    "contract": {
+     "enforced": false
+    },
+    "access": "protected"
+   },
+   "access": "protected",
+   "description": "x",
+   "columns": {
+    "customer_id": {
+     "name": "customer_id",
+     "data_type": "integer"
+    }
+   },
+   "raw_code": "select * from {{ source('app', 'customers') }}",
+   "depends_on": {
+    "nodes": []
+   }
+  },
+  "model.nimbus.fct_orders": {
+   "resource_type": "model",
+   "name": "fct_orders",
+   "original_file_path": "models/fct_orders.sql",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "cb50daabe2947f0445360e22136c6b60c9f2019932ee9d1545d42392b2204567"
+   },
+   "config": {
+    "materialized": "incremental",
+    "contract": {
+     "enforced": true
+    },
+    "access": "public"
+   },
+   "access": "public",
+   "description": "One row per order.",
+   "columns": {
+    "order_id": {
+     "name": "order_id",
+     "data_type": "integer"
+    },
+    "customer_id": {
+     "name": "customer_id",
+     "data_type": "integer"
+    },
+    "order_date": {
+     "name": "order_date",
+     "data_type": "date"
+    },
+    "amount_usd": {
+     "name": "amount_usd",
+     "data_type": "double"
+    },
+    "status": {
+     "name": "status",
+     "data_type": "varchar"
+    }
+   },
+   "raw_code": "{{ config(materialized='incremental', unique_key='order_id') }}\nselect order_id, customer_id, order_date, amount_usd, status from {{ ref('stg_orders') }}\n{% if is_incremental() %} where order_date > (select max(order_date) from {{ this }}) {% endif %}",
+   "depends_on": {
+    "nodes": [
+     "model.nimbus.stg_orders"
+    ]
+   }
+  },
+  "model.nimbus.dim_customers": {
+   "resource_type": "model",
+   "name": "dim_customers",
+   "original_file_path": "models/dim_customers.sql",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "f334514f773d2da127cab9a8161274629f2e0fe97225b78bfa196ec964d214ec"
+   },
+   "config": {
+    "materialized": "table",
+    "contract": {
+     "enforced": false
+    },
+    "access": "public"
+   },
+   "access": "public",
+   "description": "One row per customer.",
+   "columns": {
+    "customer_id": {
+     "name": "customer_id",
+     "data_type": "integer"
+    }
+   },
+   "raw_code": "select customer_id from {{ ref('stg_customers') }}",
+   "depends_on": {
+    "nodes": [
+     "model.nimbus.stg_customers"
+    ]
+   }
+  },
+  "model.nimbus.rpt_revenue_daily": {
+   "resource_type": "model",
+   "name": "rpt_revenue_daily",
+   "original_file_path": "models/rpt_revenue_daily.sql",
+   "checksum": {
+    "name": "sha256",
+    "checksum": "4ea0bcac5d48c1ffdee9d4b2d5196cd44a9ae9a3a459c575f952630ff699f334"
+   },
+   "config": {
+    "materialized": "table",
+    "contract": {
+     "enforced": false
+    },
+    "access": "protected"
+   },
+   "access": "protected",
+   "description": "Daily revenue for the exec dashboard.",
+   "columns": {
+    "order_date": {
+     "name": "order_date",
+     "data_type": "date"
+    },
+    "revenue": {
+     "name": "revenue",
+     "data_type": "double"
+    }
+   },
+   "raw_code": "select order_date, sum(amount_usd) as revenue from {{ ref('fct_orders') }} where status = 'completed' group by 1",
+   "depends_on": {
+    "nodes": [
+     "model.nimbus.fct_orders"
+    ]
+   }
+  },
+  "test.nimbus.unique_fct_orders_order_id": {
+   "resource_type": "test",
+   "name": "unique_fct_orders_order_id",
+   "attached_node": "model.nimbus.fct_orders",
+   "column_name": "order_id",
+   "test_metadata": {
+    "name": "unique"
+   }
+  },
+  "test.nimbus.not_null_fct_orders_order_id": {
+   "resource_type": "test",
+   "name": "not_null_fct_orders_order_id",
+   "attached_node": "model.nimbus.fct_orders",
+   "column_name": "order_id",
+   "test_metadata": {
+    "name": "not_null"
+   }
+  },
+  "test.nimbus.accepted_values_fct_orders_status": {
+   "resource_type": "test",
+   "name": "accepted_values_fct_orders_status",
+   "attached_node": "model.nimbus.fct_orders",
+   "column_name": "status",
+   "test_metadata": {
+    "name": "accepted_values"
+   }
+  },
+  "test.nimbus.unique_dim_customers_customer_id": {
+   "resource_type": "test",
+   "name": "unique_dim_customers_customer_id",
+   "attached_node": "model.nimbus.dim_customers",
+   "column_name": "customer_id",
+   "test_metadata": {
+    "name": "unique"
+   }
+  },
+  "test.nimbus.not_null_dim_customers_customer_id": {
+   "resource_type": "test",
+   "name": "not_null_dim_customers_customer_id",
+   "attached_node": "model.nimbus.dim_customers",
+   "column_name": "customer_id",
+   "test_metadata": {
+    "name": "not_null"
+   }
+  },
+  "test.nimbus.unique_rpt_revenue_daily_order_date": {
+   "resource_type": "test",
+   "name": "unique_rpt_revenue_daily_order_date",
+   "attached_node": "model.nimbus.rpt_revenue_daily",
+   "column_name": "order_date",
+   "test_metadata": {
+    "name": "unique"
+   }
+  },
+  "test.nimbus.not_null_rpt_revenue_daily_order_date": {
+   "resource_type": "test",
+   "name": "not_null_rpt_revenue_daily_order_date",
+   "attached_node": "model.nimbus.rpt_revenue_daily",
+   "column_name": "order_date",
+   "test_metadata": {
+    "name": "not_null"
+   }
+  }
+ },
+ "exposures": {
+  "exposure.nimbus.exec_dashboard": {
+   "name": "exec_dashboard",
+   "type": "dashboard",
+   "owner": {
+    "name": "Finance Analytics"
+   },
+   "depends_on": {
+    "nodes": [
+     "model.nimbus.rpt_revenue_daily"
+    ]
+   }
+  }
+ },
+ "child_map": {
+  "model.nimbus.stg_orders": [
+   "model.nimbus.fct_orders"
+  ],
+  "model.nimbus.stg_customers": [
+   "model.nimbus.dim_customers"
+  ],
+  "model.nimbus.fct_orders": [
+   "model.nimbus.rpt_revenue_daily",
+   "test.nimbus.unique_fct_orders_order_id",
+   "test.nimbus.not_null_fct_orders_order_id",
+   "test.nimbus.accepted_values_fct_orders_status"
+  ],
+  "model.nimbus.dim_customers": [
+   "test.nimbus.unique_dim_customers_customer_id",
+   "test.nimbus.not_null_dim_customers_customer_id"
+  ],
+  "model.nimbus.rpt_revenue_daily": [
+   "test.nimbus.unique_rpt_revenue_daily_order_date",
+   "test.nimbus.not_null_rpt_revenue_daily_order_date",
+   "exposure.nimbus.exec_dashboard"
+  ],
+  "test.nimbus.unique_fct_orders_order_id": [],
+  "test.nimbus.not_null_fct_orders_order_id": [],
+  "test.nimbus.accepted_values_fct_orders_status": [],
+  "test.nimbus.unique_dim_customers_customer_id": [],
+  "test.nimbus.not_null_dim_customers_customer_id": [],
+  "test.nimbus.unique_rpt_revenue_daily_order_date": [],
+  "test.nimbus.not_null_rpt_revenue_daily_order_date": []
+ }
+}

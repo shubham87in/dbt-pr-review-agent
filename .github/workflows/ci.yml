@@ -1,0 +1,22 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests && mypy src --ignore-missing-imports
+      - run: pytest -q
+      - name: Fixtures are up to date
+        run: python tests/fixtures/make_fixtures.py && git diff --exit-code tests/fixtures
+      - name: Sample comment
+        run: dbt-review --base tests/fixtures/base_manifest.json --head tests/fixtures/head_manifest.json --fail-on never >> "$GITHUB_STEP_SUMMARY"
