@@ -40,6 +40,14 @@ class Review:
         return max((f.severity for f in self.findings), default=Severity.INFO)
 
 
+SQL_COMMENT = re.compile(r"--[^\n]*|/\*.*?\*/|\{#.*?#\}", re.DOTALL)
+
+
+def _references(sql: str, column: str) -> bool:
+    """Does the SQL mention ``column`` outside comments? Case-insensitive, like warehouse identifiers."""
+    return re.search(rf"\b{re.escape(column)}\b", SQL_COMMENT.sub(" ", sql), re.IGNORECASE) is not None
+
+
 def _name(uid: str) -> str:
     return uid.split(".")[-1]
 
@@ -54,7 +62,9 @@ def review(base: Manifest, head: Manifest) -> Review:
     add = r.findings.append
 
     for uid in r.removed:
-        users = [_name(d) for d in base.downstream(uid)]
+        # Only what still points at the deleted model in the PR counts: children migrated in the same
+        # PR (a rename) are fine.
+        users = [f"{_name(d)} (exposure)" if d.startswith("exposure.") else _name(d) for d in head.dependents(uid)]
         if users:
             add(
                 Finding(
@@ -69,7 +79,7 @@ def review(base: Manifest, head: Manifest) -> Review:
         old, new = base.models[uid], head.models[uid]
         children = [head.models[c] for c in head.downstream(uid) if c in head.models]
         for col in sorted(set(old.columns) - set(new.columns)):
-            users = [c.name for c in children if re.search(rf"\b{re.escape(col)}\b", c.raw_code)]
+            users = [c.name for c in children if _references(c.raw_code, col)]
             if users:
                 add(
                     Finding(

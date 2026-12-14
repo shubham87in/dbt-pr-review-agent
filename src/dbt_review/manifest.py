@@ -68,6 +68,12 @@ class Manifest:
             kinds.setdefault(t.get("column_name"), set()).add(t.get("test_metadata", {}).get("name", ""))
         return any({"unique", "not_null"} <= k for k in kinds.values())
 
+    def dependents(self, uid: str) -> list[str]:
+        """Models and exposures in this manifest that depend on ``uid`` directly."""
+        models = [m.unique_id for m in self.models.values() if uid in m.depends_on]
+        exposures = [e for e, x in self.exposures.items() if uid in x.get("depends_on", {}).get("nodes", [])]
+        return models + exposures
+
     def downstream(self, uid: str) -> list[str]:
         """All descendants (models and exposures), breadth-first, excluding tests."""
         seen: list[str] = []
