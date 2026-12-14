@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import difflib
 import os
 import sys
 from pathlib import Path
 
-from .comment import ClaudeWriter, TemplateWriter, Writer, render
+from .comment import ClaudeWriter, TemplateWriter, Writer, guarded_narrative, render, sql_diffs
 from .manifest import Manifest
 from .rules import Severity, review
 
@@ -23,16 +22,12 @@ def main(argv: list[str] | None = None) -> int:
 
     base, head = Manifest.load(args.base), Manifest.load(args.head)
     result = review(base, head)
-    diffs = {
-        head.models[u].name: "".join(
-            difflib.unified_diff(
-                base.models[u].raw_code.splitlines(keepends=True), head.models[u].raw_code.splitlines(keepends=True)
-            )
-        )
-        for u in result.modified
-    }
+    diffs = sql_diffs(base, head, result)
     writer: Writer = ClaudeWriter() if os.environ.get("ANTHROPIC_API_KEY") else TemplateWriter()
-    comment = render(result, writer.narrative(result, diffs), writer.name)
+    narrative, writer_name, note = guarded_narrative(writer, result, base, head, diffs)
+    if note:
+        print(f"narrative guardrail: {note}", file=sys.stderr)
+    comment = render(result, narrative, writer_name, note)
     if args.out:
         args.out.write_text(comment)
     else:
