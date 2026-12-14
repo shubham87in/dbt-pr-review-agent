@@ -363,8 +363,10 @@ CORPUS = {
     "column-only-in-downstream-comment": (
         case_column_only_in_downstream_comment,
         [("contract-column-removal", "fct_orders")],
-        "Removed column is only mentioned in a downstream SQL comment: not a downstream break, but the model "
-        "is public and contracted.",
+        (
+            "Removed column is only mentioned in a downstream SQL comment: not a downstream break, but the model "
+            "is public and contracted."
+        ),
     ),
     "uppercase-downstream-reference": (
         case_uppercase_downstream_reference,

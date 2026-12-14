@@ -17,6 +17,7 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
 dbt-review = "dbt_review.cli:main"
+dbt-review-eval = "dbt_review.evals:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
