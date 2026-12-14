@@ -1,0 +1,86 @@
+[
+ {
+  "case": "risky-pr",
+  "ok": true,
+  "why": "Only flagged models, the renamed column from the diff, and issues that have findings.",
+  "text": "This PR renames `amount_usd` to `amount` in `fct_orders`, which breaks `rpt_revenue_daily` and the exec dashboard behind it.\n\n1. Keep `amount_usd` as an alias, or update `rpt_revenue_daily` in this PR.\n2. Restore the `accepted_values` test on `status`.\n3. Keep `fct_orders` incremental unless the table is small.\n4. Give `fct_refunds` a description, explicit columns instead of select *, and `unique` + `not_null` tests on `order_id`."
+ },
+ {
+  "case": "contract-type-change",
+  "ok": true,
+  "why": "Type change under a contract, as found.",
+  "text": "`dim_customers` changes `customer_id` from integer to varchar under an enforced contract, so every consumer of that contract breaks.\n\n1. Publish the change as a new model version instead of editing the contract in place."
+ },
+ {
+  "case": "noop",
+  "ok": true,
+  "why": "No findings, and the narrative raises none.",
+  "text": "Nothing in this PR needs attention. It looks safe to merge after a normal review."
+ },
+ {
+  "case": "test-removed",
+  "ok": true,
+  "why": "Removed test, as found.",
+  "text": "The `not_null` test on `customer_id` in `dim_customers` was removed.\n\n1. Restore it, or replace it with a stronger test."
+ },
+ {
+  "case": "table-to-view",
+  "ok": true,
+  "why": "Materialization change and its downstream exposure, as found.",
+  "text": "`rpt_revenue_daily` moves from a table to a view, so `exec_dashboard` will recompute it on every query.\n\n1. Check that the query cost is acceptable for the dashboard."
+ },
+ {
+  "case": "removed-model-used-by-exposure",
+  "ok": true,
+  "why": "Deleted model and the exposure that still uses it.",
+  "text": "`rpt_revenue_daily` is deleted, but `exec_dashboard` still reads from it, so the dashboard will break.\n\n1. Move the dashboard to another model before deleting this one."
+ },
+ {
+  "case": "risky-pr",
+  "ok": false,
+  "why": "Invents a model that does not exist.",
+  "text": "Renaming `amount_usd` breaks `rpt_revenue_daily` and also `fct_payments`.\n\n1. Update both models in this PR."
+ },
+ {
+  "case": "risky-pr",
+  "ok": false,
+  "why": "Names a real model that has no finding.",
+  "text": "Renaming `amount_usd` breaks `rpt_revenue_daily`. `dim_customers` should also be checked.\n\n1. Keep the old column as an alias."
+ },
+ {
+  "case": "contract-disabled",
+  "ok": false,
+  "why": "Names a column that is in no finding and not in the changed SQL.",
+  "text": "Turning the contract off on `fct_orders` means `customer_id` can silently change type.\n\n1. Re-enable the contract."
+ },
+ {
+  "case": "contract-type-change",
+  "ok": false,
+  "why": "Invents a removed test.",
+  "text": "`dim_customers` changes the type of `customer_id` under an enforced contract, and the `unique` test on it was removed.\n\n1. Add a new model version."
+ },
+ {
+  "case": "noop",
+  "ok": false,
+  "why": "Raises issues on an empty review.",
+  "text": "This PR drops incremental materialization on `fct_orders`.\n\n1. Keep it incremental."
+ },
+ {
+  "case": "table-to-view",
+  "ok": false,
+  "why": "Invents a missing-description issue.",
+  "text": "`rpt_revenue_daily` becomes a view. It also has no description.\n\n1. Add a description."
+ },
+ {
+  "case": "select-star-public",
+  "ok": false,
+  "why": "Invents a column and a missing primary-key issue.",
+  "text": "`dim_orders` exposes `ssn` through select *, and it has no primary key tests.\n\n1. List columns explicitly."
+ },
+ {
+  "case": "test-removed",
+  "ok": false,
+  "why": "Claims a breaking contract issue for a test removal.",
+  "text": "Removing the `not_null` test on `dim_customers` breaks its enforced contract.\n\n1. Restore the test."
+ }
+]

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import urllib.request
 from typing import ClassVar, Protocol
 
+from .guardrails import check_narrative
+from .manifest import Manifest
 from .rules import Review, Severity
 
 BADGE = {Severity.HIGH: "🔴 HIGH", Severity.MEDIUM: "🟠 MEDIUM", Severity.LOW: "🟡 LOW", Severity.INFO: "🟢 INFO"}
@@ -91,7 +94,36 @@ class ClaudeWriter:
             return "".join(b.get("text", "") for b in json.load(resp)["content"]).strip()
 
 
-def render(review: Review, narrative: str, writer_name: str) -> str:
+def sql_diffs(base: Manifest, head: Manifest, review: Review) -> dict[str, str]:
+    """Unified diff of the SQL of each modified model, keyed by model name."""
+    return {
+        head.models[u].name: "".join(
+            difflib.unified_diff(
+                base.models[u].raw_code.splitlines(keepends=True), head.models[u].raw_code.splitlines(keepends=True)
+            )
+        )
+        for u in review.modified
+    }
+
+
+def guarded_narrative(
+    writer: Writer, review: Review, base: Manifest, head: Manifest, diffs: dict[str, str]
+) -> tuple[str, str, str | None]:
+    """(narrative, writer name, guardrail note). Falls back to the template if the LLM output fails the check."""
+    template = TemplateWriter()
+    if isinstance(writer, TemplateWriter):
+        return writer.narrative(review, diffs), writer.name, None
+    try:
+        text = writer.narrative(review, diffs)
+    except Exception as exc:  # noqa: BLE001 - network, quota, bad response: the rules still get posted
+        return template.narrative(review, diffs), template.name, f"`{writer.name}` failed ({type(exc).__name__})"
+    problems = check_narrative(text, review, base, head, diffs)
+    if problems:
+        return template.narrative(review, diffs), template.name, f"`{writer.name}` narrative rejected: " + "; ".join(problems)
+    return text, writer.name, None
+
+
+def render(review: Review, narrative: str, writer_name: str, guardrail_note: str | None = None) -> str:
     lines = [
         "## 🤖 dbt PR review",
         "",
@@ -112,4 +144,6 @@ def render(review: Review, narrative: str, writer_name: str) -> str:
         "",
         f"<sub>Rules are deterministic; narrative by `{writer_name}`. Severity never comes from the LLM.</sub>",
     ]
+    if guardrail_note:
+        lines.append(f"<sub>Narrative guardrail: {guardrail_note}. Using the template instead.</sub>")
     return "\n".join(lines) + "\n"

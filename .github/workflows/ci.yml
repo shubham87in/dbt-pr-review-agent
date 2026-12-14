@@ -18,5 +18,7 @@ jobs:
       - run: pytest -q
       - name: Fixtures are up to date
         run: python tests/fixtures/make_fixtures.py && git diff --exit-code tests/fixtures
+      - name: Reviewer eval (precision/recall per rule + narrative guardrail) is up to date
+        run: dbt-review-eval --out evals/REPORT.md && git diff --exit-code evals/ && cat evals/REPORT.md >> "$GITHUB_STEP_SUMMARY"
       - name: Sample comment
         run: dbt-review --base tests/fixtures/base_manifest.json --head tests/fixtures/head_manifest.json --fail-on never >> "$GITHUB_STEP_SUMMARY"
