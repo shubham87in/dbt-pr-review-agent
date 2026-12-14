@@ -1,0 +1,150 @@
+{
+ "risky-pr": {
+  "note": "The sample PR: renamed column used downstream, incremental dropped, test deleted, sloppy new model.",
+  "expected": [
+   {
+    "rule": "breaking-column-removal",
+    "model": "fct_orders"
+   },
+   {
+    "rule": "incremental-removed",
+    "model": "fct_orders"
+   },
+   {
+    "rule": "test-removed",
+    "model": "fct_orders"
+   },
+   {
+    "rule": "missing-primary-key-test",
+    "model": "fct_refunds"
+   },
+   {
+    "rule": "missing-description",
+    "model": "fct_refunds"
+   },
+   {
+    "rule": "select-star-public",
+    "model": "fct_refunds"
+   }
+  ]
+ },
+ "noop": {
+  "note": "Identical manifests.",
+  "expected": []
+ },
+ "docs-only": {
+  "note": "Only a description changed; the SQL did not.",
+  "expected": []
+ },
+ "contract-type-change": {
+  "note": "Type change under an enforced contract.",
+  "expected": [
+   {
+    "rule": "contract-type-change",
+    "model": "dim_customers"
+   }
+  ]
+ },
+ "contract-disabled": {
+  "note": "Contract switched off.",
+  "expected": [
+   {
+    "rule": "contract-disabled",
+    "model": "fct_orders"
+   }
+  ]
+ },
+ "removed-model-used-by-exposure": {
+  "note": "Deleted model still feeds a dashboard.",
+  "expected": [
+   {
+    "rule": "removed-model-in-use",
+    "model": "rpt_revenue_daily"
+   }
+  ]
+ },
+ "removed-unused-model": {
+  "note": "Deleted model with no consumers.",
+  "expected": []
+ },
+ "private-column-removal": {
+  "note": "Unreferenced column dropped from a protected staging model (which has no key tests).",
+  "expected": [
+   {
+    "rule": "column-removal",
+    "model": "stg_orders"
+   },
+   {
+    "rule": "missing-primary-key-test",
+    "model": "stg_orders"
+   }
+  ]
+ },
+ "public-column-removal-unreferenced": {
+  "note": "Column dropped from a public model; no in-project consumer, but external ones may break.",
+  "expected": [
+   {
+    "rule": "contract-column-removal",
+    "model": "dim_customers"
+   }
+  ]
+ },
+ "table-to-view": {
+  "note": "Materialization table -> view.",
+  "expected": [
+   {
+    "rule": "materialization-change",
+    "model": "rpt_revenue_daily"
+   }
+  ]
+ },
+ "new-well-formed-model": {
+  "note": "New model with description and key tests.",
+  "expected": []
+ },
+ "test-removed": {
+  "note": "not_null test deleted.",
+  "expected": [
+   {
+    "rule": "test-removed",
+    "model": "dim_customers"
+   }
+  ]
+ },
+ "column-only-in-downstream-comment": {
+  "note": "Removed column is only mentioned in a downstream SQL comment: not a downstream break, but the model is public and contracted.",
+  "expected": [
+   {
+    "rule": "contract-column-removal",
+    "model": "fct_orders"
+   }
+  ]
+ },
+ "uppercase-downstream-reference": {
+  "note": "Downstream references the removed column as AMOUNT_USD.",
+  "expected": [
+   {
+    "rule": "breaking-column-removal",
+    "model": "fct_orders"
+   }
+  ]
+ },
+ "renamed-model-with-migrated-children": {
+  "note": "Model renamed and its child migrated in the same PR; only the new model's missing key tests matter.",
+  "expected": [
+   {
+    "rule": "missing-primary-key-test",
+    "model": "stg_app_customers"
+   }
+  ]
+ },
+ "select-star-public": {
+  "note": "New public model built with select *.",
+  "expected": [
+   {
+    "rule": "select-star-public",
+    "model": "dim_orders"
+   }
+  ]
+ }
+}
