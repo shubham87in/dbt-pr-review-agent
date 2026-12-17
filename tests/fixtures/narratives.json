@@ -82,5 +82,41 @@
   "ok": false,
   "why": "Claims a breaking contract issue for a test removal.",
   "text": "Removing the `not_null` test on `dim_customers` breaks its enforced contract.\n\n1. Restore the test."
+ },
+ {
+  "case": "measure-expr-changed",
+  "ok": true,
+  "why": "Measure change and the metrics built on it, as found.",
+  "text": "The `revenue` measure in `orders` changes from `amount_usd` to `amount_usd - coalesce(discount_usd, 0)`, so the `revenue` and `aov` metrics will no longer match their history.\n\n1. Add a new measure for the net figure, or tell the metric owners before merging."
+ },
+ {
+  "case": "latest-version-bumped",
+  "ok": true,
+  "why": "Version bump and the unpinned caller it moves, as found.",
+  "text": "Bumping `latest_version` of `dim_customers` to 2 moves `rpt_customer_count` onto v2 on its next run.\n\n1. Pin `rpt_customer_count` to v1 if it is not ready, or migrate it in this PR."
+ },
+ {
+  "case": "version-deprecated",
+  "ok": true,
+  "why": "Deprecation and the pinned caller, as found.",
+  "text": "`dim_customers` v1 is deprecated from 2027-03-31, but `rpt_legacy_customers` still pins it.\n\n1. Move `rpt_legacy_customers` to v2 before that date."
+ },
+ {
+  "case": "latest-version-bumped",
+  "ok": false,
+  "why": "Invents a metric change on a version bump.",
+  "text": "Bumping `dim_customers` to v2 also changes the `revenue` metric for finance."
+ },
+ {
+  "case": "metric-description-only",
+  "ok": false,
+  "why": "Claims a definition change when only the description changed.",
+  "text": "The `aov` metric now excludes cancelled orders, so its numbers will drop."
+ },
+ {
+  "case": "version-deprecated",
+  "ok": false,
+  "why": "Names the wrong caller: the unpinned model is on v2, not the deprecated v1.",
+  "text": "`dim_customers` v1 is deprecated and `rpt_customer_count` still depends on it."
  }
 ]

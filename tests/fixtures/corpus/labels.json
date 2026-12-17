@@ -146,5 +146,88 @@
     "model": "dim_orders"
    }
   ]
+ },
+ "measure-expr-changed": {
+  "note": "Semantic-model measure `revenue` gets a new expr; the revenue and aov metrics move.",
+  "expected": [
+   {
+    "rule": "measure-changed",
+    "model": "orders"
+   }
+  ]
+ },
+ "measure-agg-changed": {
+  "note": "Measure aggregation count_distinct -> count (no metric uses it, still a number change).",
+  "expected": [
+   {
+    "rule": "measure-changed",
+    "model": "orders"
+   }
+  ]
+ },
+ "measure-expr-reformatted": {
+  "note": "Only whitespace in a measure expr changed.",
+  "expected": []
+ },
+ "metric-filter-changed": {
+  "note": "A metric gains a where filter.",
+  "expected": [
+   {
+    "rule": "metric-changed",
+    "model": "order_count"
+   }
+  ]
+ },
+ "metric-description-only": {
+  "note": "Metric label and description changed; the definition did not.",
+  "expected": []
+ },
+ "metric-removed": {
+  "note": "A metric is deleted.",
+  "expected": [
+   {
+    "rule": "metric-removed",
+    "model": "aov"
+   }
+  ]
+ },
+ "latest-version-bumped": {
+  "note": "latest_version 1 -> 2 moves an unpinned ref() caller to v2.",
+  "expected": [
+   {
+    "rule": "latest-version-bumped",
+    "model": "dim_customers"
+   }
+  ]
+ },
+ "version-deprecated": {
+  "note": "v1 gets a deprecation_date while a pinned caller still uses it.",
+  "expected": [
+   {
+    "rule": "version-deprecated",
+    "model": "dim_customers"
+   }
+  ]
+ },
+ "new-prerelease-version": {
+  "note": "v3 added with tests; latest_version unchanged, so nobody moves.",
+  "expected": []
+ },
+ "removed-deprecated-version": {
+  "note": "Deprecated v1 removed after its last caller was migrated in the same PR.",
+  "expected": []
+ },
+ "removed-version-without-deprecation": {
+  "note": "v1 removed with no deprecation_date first.",
+  "expected": [
+   {
+    "rule": "version-removed-without-deprecation",
+    "model": "dim_customers"
+   }
+  ]
+ },
+ "first-time-versioning": {
+  "note": "Model becomes versioned; v1 is today's model and latest_version is 1.",
+  "expected": []
  }
 }
