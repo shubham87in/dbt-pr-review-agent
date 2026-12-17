@@ -47,8 +47,12 @@ def test(kind, model_name, column):
     }
 
 
-def manifest(models, tests, exposures):
-    nodes = {P + m["name"]: m for m in models}
+def node_id(m):
+    return P + m["name"] + (f".v{m['version']}" if m.get("version") is not None else "")
+
+
+def manifest(models, tests, exposures, semantic=None):
+    nodes = {node_id(m): m for m in models}
     for t in tests:
         nodes.update(t)
     child_map = {uid: [] for uid in nodes}
@@ -60,7 +64,10 @@ def manifest(models, tests, exposures):
     for uid, e in exposures.items():
         for parent in e["depends_on"]["nodes"]:
             child_map.setdefault(parent, []).append(uid)
-    return {"metadata": {"dbt_version": "1.10.0"}, "nodes": nodes, "exposures": exposures, "child_map": child_map}
+    out = {"metadata": {"dbt_version": "1.10.0"}, "nodes": nodes, "exposures": exposures, "child_map": child_map}
+    if semantic is not None:
+        out["semantic_models"], out["metrics"] = semantic
+    return out
 
 
 ORDER_COLS = {
@@ -315,6 +322,204 @@ def case_select_star_public():
     return bm, bt, hm, ht
 
 
+# --- semantic layer: a semantic model on fct_orders with three metrics --------------------------------
+
+
+def measure(name, agg, expr=None, **extra):
+    return {
+        "name": name,
+        "agg": agg,
+        "description": "",
+        "create_metric": False,
+        "expr": expr,
+        "agg_params": None,
+        "non_additive_dimension": None,
+        "agg_time_dimension": None,
+        **extra,
+    }
+
+
+def metric(name, mtype, type_params, filter_sql=None, description=""):
+    measures = [type_params[k] for k in ("measure", "numerator", "denominator") if k in type_params]
+    return {
+        "name": name,
+        "resource_type": "metric",
+        "label": name.replace("_", " ").title(),
+        "description": description,
+        "type": mtype,
+        "type_params": {**type_params, "input_measures": measures},
+        "filter": {"where_filters": [{"where_sql_template": filter_sql}]} if filter_sql else None,
+        "depends_on": {"nodes": ["semantic_model.nimbus.orders"]},
+    }
+
+
+def ref(name, filter_sql=None):
+    return {"name": name, "filter": None if filter_sql is None else {"where_filters": [{"where_sql_template": filter_sql}]}, "alias": None}
+
+
+def semantic_layer():
+    orders = {
+        "name": "orders",
+        "resource_type": "semantic_model",
+        "model": "ref('fct_orders')",
+        "description": "Orders for the Semantic Layer.",
+        "defaults": {"agg_time_dimension": "order_date"},
+        "entities": [{"name": "order", "type": "primary", "expr": "order_id"}, {"name": "customer", "type": "foreign", "expr": "customer_id"}],
+        "dimensions": [
+            {"name": "order_date", "type": "time", "type_params": {"time_granularity": "day"}},
+            {"name": "status", "type": "categorical"},
+        ],
+        "measures": [
+            measure("revenue", "sum", "amount_usd"),
+            measure("order_count", "count", "order_id"),
+            measure("customers", "count_distinct", "customer_id"),
+        ],
+        "depends_on": {"nodes": [P + "fct_orders"]},
+    }
+    completed = "{{ Dimension('order__status') }} = 'completed'"
+    metrics = {
+        "metric.nimbus.revenue": metric("revenue", "simple", {"measure": ref("revenue")}, completed, "Completed-order revenue."),
+        "metric.nimbus.order_count": metric("order_count", "simple", {"measure": ref("order_count")}),
+        "metric.nimbus.aov": metric(
+            "aov", "ratio", {"numerator": ref("revenue"), "denominator": ref("order_count")}, completed, "Average order value."
+        ),
+    }
+    return {"semantic_model.nimbus.orders": orders}, metrics
+
+
+def sl_pair():
+    """Base project plus the semantic layer, as (bm, bt, bsl, hm, ht, hsl)."""
+    bm, bt, hm, ht = pair()
+    return bm, bt, semantic_layer(), hm, ht, semantic_layer()
+
+
+def sm_measure(sl, name):
+    return next(m for m in sl[0]["semantic_model.nimbus.orders"]["measures"] if m["name"] == name)
+
+
+def case_measure_expr_changed():
+    bm, bt, bsl, hm, ht, hsl = sl_pair()
+    sm_measure(hsl, "revenue")["expr"] = "amount_usd - coalesce(discount_usd, 0)"
+    return bm, bt, bsl, hm, ht, hsl
+
+
+def case_measure_agg_changed():
+    bm, bt, bsl, hm, ht, hsl = sl_pair()
+    sm_measure(hsl, "customers")["agg"] = "count"
+    return bm, bt, bsl, hm, ht, hsl
+
+
+def case_measure_expr_reformatted():
+    """Only whitespace changed in the measure expression: the numbers can't change."""
+    bm, bt, bsl, hm, ht, hsl = sl_pair()
+    sm_measure(hsl, "order_count")["expr"] = "  order_id\n"
+    return bm, bt, bsl, hm, ht, hsl
+
+
+def case_metric_filter_changed():
+    bm, bt, bsl, hm, ht, hsl = sl_pair()
+    hsl[1]["metric.nimbus.order_count"]["filter"] = {
+        "where_filters": [{"where_sql_template": "{{ Dimension('order__status') }} != 'cancelled'"}]
+    }
+    return bm, bt, bsl, hm, ht, hsl
+
+
+def case_metric_description_only():
+    bm, bt, bsl, hm, ht, hsl = sl_pair()
+    hsl[1]["metric.nimbus.aov"]["description"] = "Average order value of completed orders, in USD."
+    hsl[1]["metric.nimbus.aov"]["label"] = "AOV (USD)"
+    return bm, bt, bsl, hm, ht, hsl
+
+
+def case_metric_removed():
+    bm, bt, bsl, hm, ht, hsl = sl_pair()
+    del hsl[1]["metric.nimbus.aov"]
+    return bm, bt, bsl, hm, ht, hsl
+
+
+# --- model versions: dim_customers v1/v2, one unpinned and one pinned caller --------------------------
+
+DIM_V1_SQL = "select customer_id from {{ ref('stg_customers') }}"
+DIM_V2_SQL = "select customer_id, upper(country) as country_code from {{ ref('stg_customers') }}"
+
+
+def versioned_project(latest, versions=(1, 2), deprecated=None, legacy_pin=1):
+    """dim_customers as versioned public model. ``deprecated`` maps version -> deprecation date."""
+    deprecated = deprecated or {}
+    bm = [m for m in copy.deepcopy(base_models) if m["name"] != "dim_customers"]
+    bt = [t for t in copy.deepcopy(base_tests) if "dim_customers" not in next(iter(t))]
+    for v in versions:
+        sql, cols = (DIM_V1_SQL, {"customer_id": "integer"}) if v == 1 else (DIM_V2_SQL, {"customer_id": "integer", "country_code": "varchar"})
+        m = model("dim_customers", sql, cols, ["stg_customers"], materialized="table", access="public", description="One row per customer.")
+        m.update(version=v, latest_version=latest, deprecation_date=deprecated.get(v))
+        m["original_file_path"] = f"models/dim_customers_v{v}.sql"
+        bm.append(m)
+        for kind in ("unique", "not_null"):
+            t = test(kind, "dim_customers", "customer_id")
+            (tid, body), = t.items()
+            body["attached_node"] = f"{P}dim_customers.v{v}"
+            bt.append({f"{tid}_v{v}": body})
+    unpinned = model(
+        "rpt_customer_count",
+        "select count(*) as customers from {{ ref('dim_customers') }}",
+        {"customers": "integer"},
+        [],
+        description="Customer count for the weekly report.",
+    )
+    unpinned["depends_on"]["nodes"] = [f"{P}dim_customers.v{latest}"]
+    pinned = model(
+        "rpt_legacy_customers",
+        f"select customer_id from {{{{ ref('dim_customers', v={legacy_pin}) }}}}",
+        {"customer_id": "integer"},
+        [],
+        description="Old customer extract still sent to finance.",
+    )
+    pinned["depends_on"]["nodes"] = [f"{P}dim_customers.v{legacy_pin}"]
+    bm += [unpinned, pinned]
+    for name, col in (("rpt_customer_count", "customers"), ("rpt_legacy_customers", "customer_id")):
+        bt += [test("unique", name, col), test("not_null", name, col)]
+    return bm, bt
+
+
+def case_latest_version_bumped():
+    bm, bt = versioned_project(latest=1)
+    hm, ht = versioned_project(latest=2)
+    return bm, bt, hm, ht
+
+
+def case_version_deprecated():
+    bm, bt = versioned_project(latest=2)
+    hm, ht = versioned_project(latest=2, deprecated={1: "2027-03-31T00:00:00+00:00"})
+    return bm, bt, hm, ht
+
+
+def case_new_prerelease_version():
+    """v3 is added but latest_version stays 2, so no unpinned caller moves."""
+    bm, bt = versioned_project(latest=2)
+    hm, ht = versioned_project(latest=2, versions=(1, 2, 3))
+    return bm, bt, hm, ht
+
+
+def case_removed_deprecated_version():
+    """v1 had a deprecation date; the PR deletes it and migrates its last caller to v2."""
+    bm, bt = versioned_project(latest=2, deprecated={1: "2026-06-30T00:00:00+00:00"})
+    hm, ht = versioned_project(latest=2, versions=(2,), legacy_pin=2)
+    return bm, bt, hm, ht
+
+
+def case_removed_version_without_deprecation():
+    bm, bt = versioned_project(latest=2)
+    hm, ht = versioned_project(latest=2, versions=(2,), legacy_pin=2)
+    return bm, bt, hm, ht
+
+
+def case_first_time_versioning():
+    """dim_customers becomes versioned with v1 identical to today's model and latest_version 1: nothing moves."""
+    bm, bt, _, _ = pair()
+    hm, ht = versioned_project(latest=1, versions=(1,))
+    return bm, bt, hm, ht
+
+
 # case name -> (builder, expected (rule, model) findings, note)
 CORPUS = {
     "risky-pr": (
@@ -383,16 +588,76 @@ CORPUS = {
         [("select-star-public", "dim_orders")],
         "New public model built with select *.",
     ),
+    "measure-expr-changed": (
+        case_measure_expr_changed,
+        [("measure-changed", "orders")],
+        "Semantic-model measure `revenue` gets a new expr; the revenue and aov metrics move.",
+    ),
+    "measure-agg-changed": (
+        case_measure_agg_changed,
+        [("measure-changed", "orders")],
+        "Measure aggregation count_distinct -> count (no metric uses it, still a number change).",
+    ),
+    "measure-expr-reformatted": (
+        case_measure_expr_reformatted,
+        [],
+        "Only whitespace in a measure expr changed.",
+    ),
+    "metric-filter-changed": (
+        case_metric_filter_changed,
+        [("metric-changed", "order_count")],
+        "A metric gains a where filter.",
+    ),
+    "metric-description-only": (
+        case_metric_description_only,
+        [],
+        "Metric label and description changed; the definition did not.",
+    ),
+    "metric-removed": (case_metric_removed, [("metric-removed", "aov")], "A metric is deleted."),
+    "latest-version-bumped": (
+        case_latest_version_bumped,
+        [("latest-version-bumped", "dim_customers")],
+        "latest_version 1 -> 2 moves an unpinned ref() caller to v2.",
+    ),
+    "version-deprecated": (
+        case_version_deprecated,
+        [("version-deprecated", "dim_customers")],
+        "v1 gets a deprecation_date while a pinned caller still uses it.",
+    ),
+    "new-prerelease-version": (
+        case_new_prerelease_version,
+        [],
+        "v3 added with tests; latest_version unchanged, so nobody moves.",
+    ),
+    "removed-deprecated-version": (
+        case_removed_deprecated_version,
+        [],
+        "Deprecated v1 removed after its last caller was migrated in the same PR.",
+    ),
+    "removed-version-without-deprecation": (
+        case_removed_version_without_deprecation,
+        [("version-removed-without-deprecation", "dim_customers")],
+        "v1 removed with no deprecation_date first.",
+    ),
+    "first-time-versioning": (
+        case_first_time_versioning,
+        [],
+        "Model becomes versioned; v1 is today's model and latest_version is 1.",
+    ),
 }
 
 
 def write_corpus(root=HERE / "corpus"):
     labels = {}
     for name, (build, expected, note) in CORPUS.items():
-        bm, bt, hm, ht = build()
+        built = build()
+        if len(built) == 6:  # semantic-layer cases
+            bm, bt, bsl, hm, ht, hsl = built
+        else:
+            (bm, bt, hm, ht), bsl, hsl = built, None, None
         (root / name).mkdir(parents=True, exist_ok=True)
-        (root / name / "base_manifest.json").write_text(json.dumps(manifest(bm, bt, exposures), indent=1) + "\n")
-        (root / name / "head_manifest.json").write_text(json.dumps(manifest(hm, ht, exposures), indent=1) + "\n")
+        (root / name / "base_manifest.json").write_text(json.dumps(manifest(bm, bt, exposures, bsl), indent=1) + "\n")
+        (root / name / "head_manifest.json").write_text(json.dumps(manifest(hm, ht, exposures, hsl), indent=1) + "\n")
         labels[name] = {"note": note, "expected": [{"rule": r, "model": m} for r, m in expected]}
     (root / "labels.json").write_text(json.dumps(labels, indent=1) + "\n")
     return labels

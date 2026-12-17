@@ -8,12 +8,13 @@ What a narrative may name:
 
 - models: those with a finding, plus the blast radius (changed models and their downstream models
   and exposures), which the LLM is given and the comment shows;
-- columns: those named in a finding message, plus identifiers on the changed lines of the SQL diff
+- columns: identifiers inside backticks in a finding message (columns, measures, metrics, SQL), plus identifiers on the changed lines of the SQL diff
   of a model with a finding (the LLM is shown that diff, e.g. the new name of a renamed column);
 - dbt vocabulary (``not_null``, ``unique_key``, ``versions``, ...) and rule ids.
 
 Kinds of issue (contract, incremental, removed test, primary key, description, ``select *``,
-materialization, "breaking") may be raised only if a finding of that kind exists.
+materialization, semantic layer (measures/metrics), model versions, "breaking") may be raised only if a
+finding of that kind exists.
 """
 
 from __future__ import annotations
@@ -29,7 +30,10 @@ DBT_TERMS = {
     "ephemeral", "materialized", "materialization", "contract", "enforced", "versions", "version",
     "latest_version", "deprecation_date", "access", "public", "protected", "private", "description", "select",
     "ref", "source", "config", "this", "dbt_utils", "dbt_expectations", "state", "modified", "dbt", "build",
-    "data_type", "columns", "tests", "data_tests", "exposure", "exposures", "group_by", "full_refresh",
+    "data_type", "columns", "tests", "data_tests", "exposure", "exposures", "group_by", "full_refresh", "v",
+    "semantic_model", "semantic_models", "measure", "measures", "metric", "metrics", "agg", "expr", "filter",
+    "agg_params", "agg_time_dimension", "non_additive_dimension", "type_params", "count_distinct", "sum", "count",
+    "where", "saved_query", "saved_queries", "Dimension", "TimeDimension", "Entity",
 }  # fmt: skip
 
 # kind of issue -> (pattern in the narrative, rules that license it)
@@ -56,6 +60,15 @@ ISSUES: dict[str, tuple[re.Pattern[str], set[str]]] = {
         # "a description", "no description", "add a model description"; not "the PR description"
         re.compile(r"\b(no|missing|without|add|a|an)\s+(model\s+)?description\b|\bundocumented\b", re.IGNORECASE),
         {"missing-description"},
+    ),
+    "semantic layer": (
+        re.compile(r"\b(measures?|metrics?|semantic)\b", re.IGNORECASE),
+        {"measure-changed", "metric-changed", "metric-removed"},
+    ),
+    "model version": (
+        re.compile(r"\blatest[_ ]version\b|\bdeprecat|\bv\d+\b|\bversions?\b", re.IGNORECASE),
+        {"latest-version-bumped", "version-deprecated", "version-removed-without-deprecation", "contract-type-change",
+         "contract-column-removal"},  # the template's fix for contract changes is "add a new model version"
     ),
     "select *": (re.compile(r"select\s*\*", re.IGNORECASE), {"select-star-public"}),
     "breaking change": (
@@ -84,13 +97,19 @@ def check_narrative(
     flagged = {f.model for f in review.findings}
     models_ok = flagged | set(review.blast_radius)
     models_ok |= {d.removesuffix(" (exposure)") for ds in review.blast_radius.values() for d in ds}
-    columns_ok = {c.lower() for f in review.findings for c in BACKTICKED.findall(f.message)}
+    columns_ok = {
+        t.lower() for f in review.findings for span in BACKTICKED.findall(f.message) for t in IDENT.findall(span)
+    }
     for model in flagged:
         columns_ok |= _diff_identifiers(sql_diffs.get(model, ""))
     rules = {f.rule for f in review.findings}
     known_models = {m.name for m in (*base.models.values(), *head.models.values())}
     known_models |= {e.get("name", u.split(".")[-1]) for u, e in (*base.exposures.items(), *head.exposures.items())}
     known_columns = {c.lower() for m in (*base.models.values(), *head.models.values()) for c in m.columns}
+    known_semantic = {
+        x["name"] for x in (*base.metrics.values(), *head.metrics.values(), *base.semantic_models.values(),
+                            *head.semantic_models.values())
+    }  # fmt: skip
 
     candidates = {t for span in BACKTICKED.findall(text) for t in IDENT.findall(span)} | set(SNAKE.findall(text))
     problems = []
@@ -100,6 +119,8 @@ def check_narrative(
             continue
         if token in known_models:
             problems.append(f"mentions model `{token}`, which has no finding")
+        elif token in known_semantic:
+            problems.append(f"mentions metric or semantic model `{token}`, which has no finding")
         elif low in known_columns:
             problems.append(f"mentions column `{token}`, which is not in any finding")
         else:
