@@ -22,6 +22,18 @@ class ModelNode:
     columns: dict[str, str | None]  # column -> data_type
     raw_code: str
     depends_on: tuple[str, ...]
+    version: str | None = None  # dbt model versions: "1", "2", ...; None for an unversioned model
+    latest_version: str | None = None
+    deprecation_date: str | None = None
+
+    @property
+    def label(self) -> str:
+        """``dim_customers`` or, for a versioned model, ``dim_customers v2``."""
+        return self.name if self.version is None else f"{self.name} v{self.version}"
+
+
+def _version(value: Any) -> str | None:
+    return None if value is None else str(value)
 
 
 class Manifest:
@@ -44,16 +56,34 @@ class Manifest:
                 columns={c: v.get("data_type") for c, v in n.get("columns", {}).items()},
                 raw_code=n.get("raw_code", ""),
                 depends_on=tuple(n.get("depends_on", {}).get("nodes", [])),
+                version=_version(n.get("version")),
+                latest_version=_version(n.get("latest_version")),
+                deprecation_date=n.get("deprecation_date"),
             )
         self.tests: dict[str, dict[str, Any]] = {
             uid: n for uid, n in data.get("nodes", {}).items() if n.get("resource_type") == "test"
         }
         self.exposures: dict[str, dict[str, Any]] = data.get("exposures", {})
         self.child_map: dict[str, list[str]] = data.get("child_map", {})
+        # dbt Semantic Layer (MetricFlow) definitions, kept as the raw manifest dicts
+        self.semantic_models: dict[str, dict[str, Any]] = data.get("semantic_models") or {}
+        self.metrics: dict[str, dict[str, Any]] = data.get("metrics") or {}
 
     @classmethod
     def load(cls, path: Path) -> Manifest:
         return cls(json.loads(path.read_text()))
+
+    def label(self, uid: str) -> str:
+        """Human name for a node id: model name (with version), exposure name, or the id's last part."""
+        if uid in self.models:
+            return self.models[uid].label
+        if uid in self.exposures:
+            return f"{self.exposures[uid].get('name', uid.split('.')[-1])} (exposure)"
+        return uid.split(".")[-1]
+
+    def versions_of(self, name: str) -> dict[str, ModelNode]:
+        """Versioned nodes of model ``name``, keyed by version."""
+        return {m.version: m for m in self.models.values() if m.name == name and m.version is not None}
 
     def tests_for(self, model_uid: str) -> list[dict[str, Any]]:
         return [t for t in self.tests.values() if t.get("attached_node") == model_uid]

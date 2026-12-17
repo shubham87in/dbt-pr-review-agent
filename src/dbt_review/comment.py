@@ -41,6 +41,14 @@ class TemplateWriter:
         "missing-primary-key-test": "Add `unique` and `not_null` tests on the grain column.",
         "missing-description": "Add a model description in the YAML.",
         "select-star-public": "List columns explicitly so the public contract is deliberate.",
+        "measure-changed": "Add a new measure and metric for the new definition, or tell the metric owners the "
+        "numbers change.",
+        "metric-changed": "Add a new metric for the new definition, or tell its consumers the numbers change.",
+        "metric-removed": "Check Semantic Layer consumers outside dbt before deleting the metric.",
+        "latest-version-bumped": "Pin callers that are not ready to the previous version, or migrate them in this PR.",
+        "version-deprecated": "Migrate the pinned callers to the latest version before the deprecation date.",
+        "version-removed-without-deprecation": "Set a `deprecation_date` on the version first and delete it once "
+        "consumers have moved.",
     }
 
     def narrative(self, review: Review, sql_diffs: dict[str, str]) -> str:
