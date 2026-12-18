@@ -1,0 +1,30 @@
+# Runs this repo's own Action (uses: ./) on PRs that touch the demo/ dbt project,
+# so every such PR gets a real review comment from the current code.
+name: demo review
+
+on:
+  pull_request:
+    paths: ["demo/**", "action.yml", ".github/workflows/demo-review.yml"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: demo-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # A fork PR gets a read-only token and could not post the comment.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          project-dir: demo
+          profiles-dir: demo
+          dbt-adapter: dbt-duckdb
+          fail-on: high
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

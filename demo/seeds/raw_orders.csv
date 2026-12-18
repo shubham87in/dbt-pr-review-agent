@@ -1,0 +1,7 @@
+order_id,customer_id,ordered_at,status,amount_cents,currency
+1,101,2026-11-01,completed,2599,USD
+2,102,2026-11-01,completed,1250,USD
+3,101,2026-11-02,returned,4000,USD
+4,103,2026-11-02,completed,899,USD
+5,104,2026-11-03,placed,15000,USD
+6,102,2026-11-03,completed,3100,USD

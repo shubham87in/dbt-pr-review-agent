@@ -21,6 +21,12 @@ The repo also ships a **Claude Code skills pack** for day-to-day dbt work.
 
 Full output: [examples/sample_comment.md](examples/sample_comment.md).
 
+## Live demo
+
+[`demo/`](demo) is a small dbt project (DuckDB, two seeds, two staging views, a public contracted `fct_orders`, a daily revenue report and an `exec_dashboard` exposure); `cd demo && dbt build --profiles-dir .` builds and tests it. The [`demo review`](.github/workflows/demo-review.yml) workflow runs this repo's own Action (`uses: ./`) on every PR that touches `demo/`, so the comment comes from the current code, not a screenshot.
+
+A standing demo PR renames `fct_orders.amount_usd`, which `rpt_revenue_daily` still reads, and drops the `accepted_values` test on `status`. It is left open on purpose and never merged: [open demo PRs](https://github.com/shubham87in/dbt-pr-review-agent/pulls?q=is%3Apr+is%3Aopen+in%3Atitle+%22%5Bdemo%5D%22). Its `demo review` check is red because `fail-on: high` blocks the merge, which is the gate doing its job.
+
 ## How it works
 
 ```mermaid
