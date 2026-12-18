@@ -1,5 +1,7 @@
 # dbt PR Review Agent
 
+[![ci](https://github.com/shubham87in/dbt-pr-review-agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shubham87in/dbt-pr-review-agent/actions/workflows/ci.yml)
+
 **A GitHub Action that reads what your dbt PR changes, works out who it breaks, and posts a review before a human has to.**
 
 It parses the dbt project on the base branch and on the PR, diffs the two `manifest.json` files, and runs deterministic rules: removed columns still used downstream, contract changes, deleted tests, lost incremental materialization, missing primary-key tests, `select *` in public models, changed Semantic Layer measures and metrics, and model-version changes (a new `latest_version`, deprecations, versions deleted without a deprecation window). It walks the DAG to the affected models and **exposures** (dashboards), then posts one comment. Claude writes the plain-English review on top when an API key is set. **Severity always comes from the rules, never the model**, and a narrative guardrail rejects any LLM text that names a model, column or issue the rules didn't find.
