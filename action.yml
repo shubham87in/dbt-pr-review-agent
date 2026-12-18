@@ -34,6 +34,12 @@ runs:
       run: |
         git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
         git worktree add /tmp/base "${{ github.event.pull_request.base.sha }}"
+        if [ ! -f "/tmp/base/${{ inputs.project-dir }}/dbt_project.yml" ]; then
+          # The PR adds the project: compare against an empty manifest, so every model counts as added.
+          echo "No dbt project at '${{ inputs.project-dir }}' on the base branch; using an empty base manifest."
+          mkdir -p /tmp/base-target && echo '{"nodes": {}}' > /tmp/base-target/manifest.json
+          exit 0
+        fi
         cd "/tmp/base/${{ inputs.project-dir }}"
         dbt deps --quiet || true
         dbt parse --profiles-dir "$GITHUB_WORKSPACE/${{ inputs.profiles-dir }}" --target-path /tmp/base-target
