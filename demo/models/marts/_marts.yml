@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: fct_orders
+    description: Order fact table. Public and contracted, so downstream teams can rely on its columns.
+    access: public
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: order_id
+        data_type: integer
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_type: integer
+        data_tests: [not_null]
+      - name: country
+        data_type: varchar
+      - name: order_date
+        data_type: date
+        data_tests: [not_null]
+      - name: status
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [placed, completed, returned]
+      - name: amount_usd
+        data_type: decimal(18, 2)
+        data_tests: [not_null]
+  - name: rpt_revenue_daily
+    description: Completed-order revenue per day and country, feeds the exec dashboard.
+    columns:
+      - name: revenue_day_key
+        description: Grain of the report, one row per order_date and country.
+        data_tests: [unique, not_null]
+      - name: order_date
+        data_tests: [not_null]
+      - name: country
+      - name: orders
+      - name: revenue_usd
+
+exposures:
+  - name: exec_dashboard
+    label: Executive revenue dashboard
+    type: dashboard
+    maturity: high
+    owner:
+      name: Analytics
+      email: analytics@example.com
+    depends_on:
+      - ref('rpt_revenue_daily')

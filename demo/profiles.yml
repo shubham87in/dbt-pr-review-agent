@@ -1,0 +1,8 @@
+# Local DuckDB file; `dbt parse` (all the review Action runs) never opens it.
+demo_shop:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: demo_shop.duckdb
+      threads: 1
